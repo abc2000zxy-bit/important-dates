@@ -272,23 +272,27 @@ class ImportantDatesApp(App):
 
         # Entry form
         self.title_input = TextInput(hint_text="Name, e.g. Raghav birthday",
-                                     multiline=False, size_hint_y=None, height=44)
+                                     multiline=False, size_hint_y=None, height=52)
         self.date_input = TextInput(hint_text="Date DD/MM/YYYY",
-                                    multiline=False, size_hint_y=None, height=44)
+                                    multiline=False, size_hint_y=None, height=52)
         root.add_widget(self.title_input)
         root.add_widget(self.date_input)
 
         yearly_row = BoxLayout(size_hint_y=None, height=44, spacing=8)
         self.yearly_cb = CheckBox(active=True, size_hint_x=None, width=44)
-        yearly_row.add_widget(Label(text="Repeats every year", halign="left"))
+        lbl = Label(text="Repeats every year", halign="left")
+        wrap_width(lbl)
+        yearly_row.add_widget(lbl)
         yearly_row.add_widget(self.yearly_cb)
         root.add_widget(yearly_row)
 
         remind_row = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        remind_row.add_widget(Label(text="Remind", halign="left"))
+        lbl = Label(text="Remind", halign="left")
+        wrap_width(lbl)
+        remind_row.add_widget(lbl)
         self.remind_spinner = Spinner(text="1 week before",
                                       values=list(REMIND_OPTIONS),
-                                      size_hint_x=None, width=170)
+                                      size_hint_x=None, width=220)
         remind_row.add_widget(self.remind_spinner)
         root.add_widget(remind_row)
 
