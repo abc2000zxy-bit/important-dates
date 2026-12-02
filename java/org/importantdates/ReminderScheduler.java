@@ -18,6 +18,7 @@ import java.util.Locale;
 
 /** Shared scheduling logic for BootReceiver and AlarmReceiver. */
 final class ReminderScheduler {
+
     private static final String TAG = "ImportantDatesSched";
     static final String ACTION_REMINDER = "org.importantdates.REMINDER";
 
@@ -27,7 +28,7 @@ final class ReminderScheduler {
     static int requestCode(String id) throws Exception {
         byte[] d = MessageDigest.getInstance("SHA-256").digest(id.getBytes("UTF-8"));
         int v = ((d[0] & 0xff) << 24) | ((d[1] & 0xff) << 16)
-              | ((d[2] & 0xff) << 8) | (d[3] & 0xff);
+                | ((d[2] & 0xff) << 8) | (d[3] & 0xff);
         return v & 0x7fffffff;
     }
 
@@ -96,6 +97,7 @@ final class ReminderScheduler {
     static void schedule(Context ctx, JSONObject it, Calendar occ) throws Exception {
         String id = it.optString("id", "");
         if (id.isEmpty()) return;
+
         int remind = Math.max(0, it.optInt("remind", 7));
         Calendar trig = (Calendar) occ.clone();
         trig.add(Calendar.DAY_OF_YEAR, -remind);
@@ -110,10 +112,11 @@ final class ReminderScheduler {
         in.putExtra("reminder_id", id);
         in.putExtra("reminder_title", it.optString("title", "Important date"));
         in.putExtra("reminder_date", String.format(Locale.US, "%04d-%02d-%02d",
-            occ.get(Calendar.YEAR), occ.get(Calendar.MONTH) + 1,
-            occ.get(Calendar.DAY_OF_MONTH)));
+                occ.get(Calendar.YEAR), occ.get(Calendar.MONTH) + 1,
+                occ.get(Calendar.DAY_OF_MONTH)));
+
         PendingIntent pi = PendingIntent.getBroadcast(ctx, requestCode(id), in,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         long t = trig.getTimeInMillis();
@@ -131,8 +134,10 @@ final class ReminderScheduler {
 
     private static Calendar todayStart(Calendar src) {
         Calendar c = (Calendar) src.clone();
-        c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0);
-        c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
         return c;
     }
 
@@ -153,6 +158,8 @@ final class ReminderScheduler {
             int off = 0, n;
             while (off < data.length && (n = in.read(data, off, data.length - off)) > 0) off += n;
             return new String(data, "UTF-8");
-        } finally { in.close(); }
+        } finally {
+            in.close();
+        }
     }
 }
