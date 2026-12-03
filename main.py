@@ -7,14 +7,11 @@ import uuid
 from datetime import date, datetime, time, timedelta
 
 from kivy.app import App
-from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
-from kivy.uix.checkbox import CheckBox
-from kivy.uix.gridlayout import GridLayout
-from kivy.uix.label import Label
-from kivy.uix.scrollview import ScrollView
-from kivy.uix.spinner import Spinner
-from kivy.uix.textinput import TextInput
+from kivy.core.window import Window
+from kivy.factory import Factory
+from kivy.graphics.texture import Texture
+from kivy.lang import Builder
+from kivy.metrics import dp
 from kivy.utils import platform
 
 ANDROID = platform == "android"
@@ -29,10 +26,16 @@ REMIND_OPTIONS = {
     "1 month before": 30,
 }
 
-# Matches the Java side: AlarmManager flags, PendingIntent.FLAG_*
+# Matches the Java side: PendingIntent.FLAG_*
 FLAG_UPDATE_CURRENT = 134217728
 FLAG_NO_CREATE = 536870912
 FLAG_IMMUTABLE = 67108864
+
+# Badge colours
+RED = (0.98, 0.45, 0.40, 1)
+AMBER = (0.99, 0.76, 0.30, 1)
+TEAL = (0.32, 0.86, 0.72, 1)
+GREY = (0.60, 0.64, 0.75, 1)
 
 if ANDROID:
     from jnius import PythonJavaClass, autoclass, java_method
@@ -102,6 +105,17 @@ def when_text(occ, today):
         return f"In {days} days"
     weeks = days // 7
     return f"In {weeks} week" + ("s" if weeks != 1 else "")
+
+
+def badge_color(occ, today):
+    days = (occ - today).days
+    if days < 0:
+        return GREY
+    if days <= 1:
+        return RED
+    if days <= 7:
+        return AMBER
+    return TEAL
 
 
 def reminder_sentence(title, occ, today):
@@ -244,70 +258,298 @@ class Speaker:
             self.pending = None
 
 
-# ---------- UI ----------
+# ---------- UI (kv) ----------
 
-def wrap_width(label):
-    label.bind(width=lambda w, _: setattr(w, "text_size", (w.width, None)))
+KV = """
+<Card@BoxLayout>:
+    canvas.before:
+        Color:
+            rgba: 0.12, 0.15, 0.27, 0.95
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(20)]
+
+<Field@TextInput>:
+    multiline: False
+    size_hint_y: None
+    height: dp(52)
+    font_size: sp(17)
+    background_normal: ''
+    background_active: ''
+    background_disabled_normal: ''
+    background_color: 0, 0, 0, 0
+    foreground_color: 1, 1, 1, 1
+    hint_text_color: 0.58, 0.63, 0.80, 1
+    cursor_color: 0.55, 0.72, 1, 1
+    padding: [dp(16), max(0, (self.height - self.line_height) / 2)]
+    canvas.before:
+        Color:
+            rgba: 0.18, 0.22, 0.38, 1
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+
+<Chip@ToggleButton>:
+    size_hint_y: None
+    height: dp(42)
+    font_size: sp(14)
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    color: (1, 1, 1, 1) if self.state == 'down' else (0.72, 0.77, 0.92, 1)
+    canvas.before:
+        Color:
+            rgba: (0.38, 0.40, 0.98, 1) if self.state == 'down' else (0.18, 0.22, 0.38, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(21)]
+
+<RoundButton@Button>:
+    bg: 0.38, 0.40, 0.98, 1
+    font_size: sp(16)
+    bold: True
+    color: 1, 1, 1, 1
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    canvas.before:
+        Color:
+            rgba: self.bg if self.state == 'normal' else (self.bg[0] * 0.75, self.bg[1] * 0.75, self.bg[2] * 0.75, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(16)]
+
+<DateCard@BoxLayout>:
+    title: ''
+    info: ''
+    badge: ''
+    accent: 0.38, 0.40, 0.98, 1
+    orientation: 'vertical'
+    size_hint_y: None
+    height: dp(128)
+    padding: [dp(20), dp(14), dp(14), dp(14)]
+    spacing: dp(6)
+    canvas.before:
+        Color:
+            rgba: 0.12, 0.15, 0.27, 0.95
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(20)]
+        Color:
+            rgba: self.accent
+        RoundedRectangle:
+            pos: self.x + dp(8), self.y + dp(18)
+            size: dp(5), self.height - dp(36)
+            radius: [dp(3)]
+    BoxLayout:
+        size_hint_y: None
+        height: dp(30)
+        Label:
+            text: root.title
+            font_size: sp(19)
+            bold: True
+            color: 1, 1, 1, 1
+            text_size: self.size
+            halign: 'left'
+            valign: 'middle'
+            shorten: True
+            shorten_from: 'right'
+        Label:
+            text: root.badge
+            size_hint_x: None
+            width: dp(110)
+            font_size: sp(14)
+            bold: True
+            color: root.accent
+            text_size: self.size
+            halign: 'right'
+            valign: 'middle'
+    Label:
+        text: root.info
+        size_hint_y: None
+        height: dp(22)
+        font_size: sp(14)
+        color: 0.68, 0.73, 0.90, 1
+        text_size: self.size
+        halign: 'left'
+        valign: 'middle'
+    BoxLayout:
+        size_hint_y: None
+        height: dp(38)
+        spacing: dp(8)
+        Widget:
+        RoundButton:
+            id: say_btn
+            text: 'Say'
+            size_hint_x: None
+            width: dp(80)
+            bg: 0.38, 0.40, 0.98, 1
+        RoundButton:
+            id: del_btn
+            text: 'Delete'
+            size_hint_x: None
+            width: dp(90)
+            bg: 0.80, 0.30, 0.40, 1
+
+BoxLayout:
+    orientation: 'vertical'
+    padding: [dp(16), dp(14), dp(16), dp(10)]
+    spacing: dp(12)
+    canvas.before:
+        Rectangle:
+            pos: self.pos
+            size: self.size
+            texture: app.bg_texture
+
+    BoxLayout:
+        orientation: 'vertical'
+        size_hint_y: None
+        height: dp(70)
+        Label:
+            text: 'Important Dates'
+            font_size: sp(28)
+            bold: True
+            color: 1, 1, 1, 1
+            text_size: self.size
+            halign: 'left'
+            valign: 'bottom'
+        Label:
+            id: subtitle
+            text: ''
+            size_hint_y: None
+            height: dp(24)
+            font_size: sp(14)
+            color: 0.72, 0.78, 1, 1
+            text_size: self.size
+            halign: 'left'
+            valign: 'middle'
+
+    Card:
+        id: warn_card
+        orientation: 'vertical'
+        size_hint_y: None
+        height: 0
+        opacity: 0
+        padding: dp(12)
+        spacing: dp(8)
+        Label:
+            id: warn_label
+            text: ''
+            font_size: sp(14)
+            color: 0.99, 0.76, 0.30, 1
+            text_size: self.size
+            halign: 'left'
+            valign: 'middle'
+        RoundButton:
+            id: warn_btn
+            text: 'Allow exact alarms'
+            size_hint_y: None
+            height: dp(40)
+            bg: 0.85, 0.55, 0.15, 1
+            on_release: app.open_exact()
+
+    Card:
+        orientation: 'vertical'
+        size_hint_y: None
+        height: self.minimum_height
+        padding: dp(14)
+        spacing: dp(10)
+        Field:
+            id: title_input
+            hint_text: 'Name, e.g. Raghav birthday'
+        Field:
+            id: date_input
+            hint_text: 'Date DD/MM/YYYY'
+            input_type: 'number'
+            on_text: app.format_date(self)
+        Chip:
+            id: yearly_chip
+            text: 'Repeats every year'
+            state: 'down'
+        Label:
+            text: 'Remind me'
+            size_hint_y: None
+            height: dp(22)
+            font_size: sp(14)
+            color: 0.72, 0.78, 1, 1
+            text_size: self.size
+            halign: 'left'
+            valign: 'middle'
+        GridLayout:
+            id: remind_grid
+            cols: 2
+            size_hint_y: None
+            height: dp(92)
+            spacing: dp(8)
+            Chip:
+                text: 'On the day'
+                group: 'remind'
+                allow_no_selection: False
+            Chip:
+                text: '1 day before'
+                group: 'remind'
+                allow_no_selection: False
+            Chip:
+                text: '1 week before'
+                group: 'remind'
+                allow_no_selection: False
+                state: 'down'
+            Chip:
+                text: '1 month before'
+                group: 'remind'
+                allow_no_selection: False
+        RoundButton:
+            text: 'Add date'
+            size_hint_y: None
+            height: dp(52)
+            on_release: app.add_item()
+        Label:
+            id: status
+            text: ''
+            size_hint_y: None
+            height: dp(22)
+            font_size: sp(14)
+            color: 0.72, 0.78, 1, 1
+
+    ScrollView:
+        bar_width: dp(3)
+        GridLayout:
+            id: list_box
+            cols: 1
+            size_hint_y: None
+            height: self.minimum_height
+            spacing: dp(10)
+            padding: [0, 0, 0, dp(12)]
+"""
+
+
+def make_gradient(top, bottom):
+    """Vertical gradient texture (row order in the buffer is bottom first)."""
+    tex = Texture.create(size=(1, 2), colorfmt="rgba")
+    buf = bytes([int(c * 255) for c in bottom] + [int(c * 255) for c in top])
+    tex.blit_buffer(buf, colorfmt="rgba", bufferfmt="ubyte")
+    tex.mag_filter = "linear"
+    tex.min_filter = "linear"
+    tex.wrap = "clamp_to_edge"
+    return tex
 
 
 class ImportantDatesApp(App):
 
     def build(self):
+        Window.clearcolor = (0.05, 0.07, 0.14, 1)
+        if ANDROID:
+            Window.softinput_mode = "below_target"
+        self.bg_texture = make_gradient((0.20, 0.14, 0.45, 1), (0.04, 0.06, 0.13, 1))
         self.store = Store(os.path.join(self.user_data_dir, DATA_FILE))
         self.speaker = Speaker()
-
-        root = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        root.add_widget(Label(text="Important Dates", font_size="22sp", bold=True,
-                              size_hint_y=None, height=44))
-
-        # Exact-alarm warning (Android 12+), hidden until needed
-        self.warn_label = Label(text="", color=(0.95, 0.4, 0.3, 1),
-                                size_hint_y=None, height=0)
-        wrap_width(self.warn_label)
-        self.warn_btn = Button(text="Allow exact alarms", size_hint_y=None,
-                               height=0, opacity=0, disabled=True,
-                               on_release=lambda *_: open_exact_alarm_settings())
-        root.add_widget(self.warn_label)
-        root.add_widget(self.warn_btn)
-
-        # Entry form
-        self.title_input = TextInput(hint_text="Name, e.g. Raghav birthday",
-                                     multiline=False, size_hint_y=None, height=52)
-        self.date_input = TextInput(hint_text="Date DD/MM/YYYY",
-                                    multiline=False, size_hint_y=None, height=52)
-        root.add_widget(self.title_input)
-        root.add_widget(self.date_input)
-
-        yearly_row = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        self.yearly_cb = CheckBox(active=True, size_hint_x=None, width=44)
-        lbl = Label(text="Repeats every year", halign="left")
-        wrap_width(lbl)
-        yearly_row.add_widget(lbl)
-        yearly_row.add_widget(self.yearly_cb)
-        root.add_widget(yearly_row)
-
-        remind_row = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        lbl = Label(text="Remind", halign="left")
-        wrap_width(lbl)
-        remind_row.add_widget(lbl)
-        self.remind_spinner = Spinner(text="1 week before",
-                                      values=list(REMIND_OPTIONS),
-                                      size_hint_x=None, width=220)
-        remind_row.add_widget(self.remind_spinner)
-        root.add_widget(remind_row)
-
-        root.add_widget(Button(text="Add date", size_hint_y=None, height=48,
-                               on_release=self.add_item))
-        self.status = Label(text="", size_hint_y=None, height=28)
-        root.add_widget(self.status)
-
-        # List of saved dates
-        scroll = ScrollView()
-        self.list_box = GridLayout(cols=1, size_hint_y=None, spacing=6)
-        self.list_box.bind(minimum_height=self.list_box.setter("height"))
-        scroll.add_widget(self.list_box)
-        root.add_widget(scroll)
-
+        root = Builder.load_string(KV)
+        self.ui = root.ids
         return root
 
     def on_start(self):
@@ -320,34 +562,61 @@ class ImportantDatesApp(App):
         self.refresh()
         self.reschedule_all()
 
+    # --- form helpers ---
+
+    def format_date(self, field):
+        """Auto-insert slashes: 10122026 -> 10/12/2026."""
+        digits = "".join(c for c in field.text if c.isdigit())[:8]
+        if len(digits) > 4:
+            text = f"{digits[:2]}/{digits[2:4]}/{digits[4:]}"
+        elif len(digits) > 2:
+            text = f"{digits[:2]}/{digits[2:]}"
+        else:
+            text = digits
+        if text != field.text:
+            field.text = text
+
+    def selected_remind(self):
+        for chip in self.ui.remind_grid.children:
+            if chip.state == "down":
+                return REMIND_OPTIONS[chip.text]
+        return 7
+
+    def set_status(self, text, ok=True):
+        self.ui.status.text = text
+        self.ui.status.color = (0.45, 0.90, 0.70, 1) if ok else (1.0, 0.55, 0.50, 1)
+
+    def open_exact(self):
+        open_exact_alarm_settings()
+
     # --- actions ---
 
     def add_item(self, *_):
-        title = self.title_input.text.strip()
+        title = self.ui.title_input.text.strip()
         if not title:
-            self.status.text = "Enter a name first."
+            self.set_status("Enter a name first.", ok=False)
             return
         try:
-            d = datetime.strptime(self.date_input.text.strip(), "%d/%m/%Y").date()
+            d = datetime.strptime(self.ui.date_input.text.strip(), "%d/%m/%Y").date()
         except ValueError:
-            self.status.text = "Use DD/MM/YYYY, e.g. 10/12/2026."
+            self.set_status("Use DD/MM/YYYY, e.g. 10/12/2026.", ok=False)
             return
 
         item = {
             "id": uuid.uuid4().hex,
             "title": title,
             "date": d.isoformat(),
-            "yearly": bool(self.yearly_cb.active),
-            "remind": REMIND_OPTIONS[self.remind_spinner.text],
+            "yearly": self.ui.yearly_chip.state == "down",
+            "remind": self.selected_remind(),
         }
         items = self.store.load()
         items.append(item)
         self.store.save(items)
         schedule_item(item)
 
-        self.title_input.text = ""
-        self.date_input.text = ""
-        self.status.text = f"Saved '{title}'."
+        self.ui.title_input.text = ""
+        self.ui.date_input.text = ""
+        self.set_status(f"Saved '{title}'.")
         self.refresh()
 
     def delete_item(self, reminder_id):
@@ -368,49 +637,55 @@ class ImportantDatesApp(App):
 
     def update_warning(self):
         needed = ANDROID and SDK_INT >= 31 and not can_exact_alarms()
+        card = self.ui.warn_card
         if needed:
-            self.warn_label.text = ("Exact alarms are off. Reminders may arrive late. "
-                                    "Allow 'Alarms & reminders' for this app.")
-            self.warn_label.height = 56
-            self.warn_btn.height = 44
-            self.warn_btn.opacity = 1
-            self.warn_btn.disabled = False
+            self.ui.warn_label.text = ("Exact alarms are off, so reminders may arrive "
+                                       "late. Allow 'Alarms & reminders' for this app.")
+            card.height = dp(140)
+            card.opacity = 1
         else:
-            self.warn_label.text = ""
-            self.warn_label.height = 0
-            self.warn_btn.height = 0
-            self.warn_btn.opacity = 0
-            self.warn_btn.disabled = True
+            self.ui.warn_label.text = ""
+            card.height = 0
+            card.opacity = 0
 
     # --- list ---
 
     def refresh(self):
         self.update_warning()
-        self.list_box.clear_widgets()
+        box = self.ui.list_box
+        box.clear_widgets()
         today = date.today()
         items = self.store.load()
         items.sort(key=lambda i: next_occurrence(i, today))
+
+        n = len(items)
+        self.ui.subtitle.text = (f"{n} saved date" + ("" if n == 1 else "s")) if n \
+            else "Birthdays and anniversaries"
+
         for item in items:
-            self.list_box.add_widget(self.make_row(item, today))
+            box.add_widget(self.make_card(item, today))
         if not items:
-            self.list_box.add_widget(Label(text="No dates yet.", size_hint_y=None, height=40))
+            empty = Factory.Label(text="No dates yet. Add your first one above.",
+                                  size_hint_y=None, height=dp(60), font_size=sp_text(15),
+                                  color=(0.72, 0.78, 1, 1))
+            box.add_widget(empty)
 
-    def make_row(self, item, today):
+    def make_card(self, item, today):
         occ = next_occurrence(item, today)
-        status = f"{when_text(occ, today)} ({occ:%d %b %Y})"
-
-        row = BoxLayout(size_hint_y=None, height=64, spacing=6)
-        info = Label(text=f"[b]{item['title']}[/b]\n{status}", markup=True,
-                     halign="left")
-        wrap_width(info)
-        row.add_widget(info)
-
+        info = f"{occ:%a, %d %b %Y}" + ("  (repeats yearly)" if item.get("yearly") else "")
+        card = Factory.DateCard(title=item["title"], info=info,
+                                badge=when_text(occ, today),
+                                accent=badge_color(occ, today))
         sentence = reminder_sentence(item["title"], occ, today)
-        row.add_widget(Button(text="Say", size_hint_x=None, width=64,
-                              on_release=lambda *_, t=sentence: self.speaker.say(t)))
-        row.add_widget(Button(text="Delete", size_hint_x=None, width=80,
-                              on_release=lambda *_, i=item["id"]: self.delete_item(i)))
-        return row
+        card.ids.say_btn.bind(on_release=lambda *_, t=sentence: self.speaker.say(t))
+        card.ids.del_btn.bind(on_release=lambda *_, i=item["id"]: self.delete_item(i))
+        return card
+
+
+def sp_text(value):
+    """Font size in sp, for code (kv uses sp() directly)."""
+    from kivy.metrics import sp
+    return sp(value)
 
 
 if __name__ == "__main__":
